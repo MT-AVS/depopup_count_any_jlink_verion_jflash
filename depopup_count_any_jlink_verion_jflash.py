@@ -60,8 +60,10 @@ def close_popup(
     spinner_chars = ["|", "/", "-", "\\"]
     spinner_index = 0
     white, green, red, reset = console_colors()
+    version = time.strftime("%Y-%m-%d")
 
     print(f"{white}{'=' * 60}{reset}")
+    print(f"{white}Version: {version}{reset}")
     print(f"{white}Monitoring window title template: {target_title!r}{reset}")
     print(f"{white}Also monitoring window title: 'J-Flash Lite Info'{reset}")
     print(f'{white}Note: "..." matches any text.{reset}')
