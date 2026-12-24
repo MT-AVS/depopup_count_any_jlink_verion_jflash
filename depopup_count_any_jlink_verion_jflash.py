@@ -1,7 +1,7 @@
 import argparse
 import ctypes
-import os
 import re
+import sys
 import time
 from ctypes import wintypes
 
@@ -9,34 +9,28 @@ import pyautogui
 import pygetwindow as gw
 
 
-def set_console_window(x: int, y: int, width: int, height: int) -> None:
-    """Set the console window position and size in screen pixels."""
+def console_colors() -> tuple[str, str, str, str]:
+    if not sys.stdout.isatty():
+        return "", "", "", ""
+
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32.GetStdHandle.argtypes = [wintypes.DWORD]
+    kernel32.GetStdHandle.restype = wintypes.HANDLE
+    kernel32.GetConsoleMode.argtypes = [wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD)]
+    kernel32.GetConsoleMode.restype = wintypes.BOOL
+    kernel32.SetConsoleMode.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.SetConsoleMode.restype = wintypes.BOOL
 
-    get_console_window = kernel32.GetConsoleWindow
-    get_console_window.restype = wintypes.HWND
-    get_console_window.argtypes = []
+    handle = kernel32.GetStdHandle(-11)
+    mode = wintypes.DWORD()
+    if not kernel32.GetConsoleMode(handle, ctypes.byref(mode)) or not kernel32.SetConsoleMode(
+        handle, mode.value | 0x0004
+    ):
+        print(f"Warning: could not enable console colors: {ctypes.WinError(ctypes.get_last_error())}",
+              file=sys.stderr)
+        return "", "", "", ""
 
-    set_window_pos = user32.SetWindowPos
-    set_window_pos.restype = wintypes.BOOL
-    set_window_pos.argtypes = [
-        wintypes.HWND,
-        wintypes.HWND,
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_int,
-        ctypes.c_int,
-        wintypes.UINT,
-    ]
-
-    hwnd = get_console_window()
-    if not hwnd:
-        raise OSError("Could not find the console window")
-
-    flags = 0x0004 | 0x0010  # SWP_NOZORDER | SWP_NOACTIVATE
-    if not set_window_pos(hwnd, None, x, y, width, height, flags):
-        raise ctypes.WinError(ctypes.get_last_error())
+    return "\033[37m", "\033[38;2;128;255;128m", "\033[31m", "\033[0m"
 
 
 def title_template_to_regex(title_template: str) -> re.Pattern:
@@ -65,20 +59,21 @@ def close_popup(
     closed_count = 0
     spinner_chars = ["|", "/", "-", "\\"]
     spinner_index = 0
+    white, green, red, reset = console_colors()
 
-    print("=" * 60)
-    print(f"Monitoring window title template: {target_title!r}")
-    print("Also monitoring window title: 'J-Flash Lite Info'")
-    print('Note: "..." matches any text.')
-    print(f"Polling interval: {interval:g} second(s)")
-    print("Press Ctrl+C to stop.")
-    print("=" * 60)
+    print(f"{white}{'=' * 60}{reset}")
+    print(f"{white}Monitoring window title template: {target_title!r}{reset}")
+    print(f"{white}Also monitoring window title: 'J-Flash Lite Info'{reset}")
+    print(f'{white}Note: "..." matches any text.{reset}')
+    print(f"{white}Polling interval: {interval:g} second(s){reset}")
+    print(f"{white}Press Ctrl+C to stop.{reset}")
+    print(f"{white}{'=' * 60}{reset}")
 
     while True:
         spinner = spinner_chars[spinner_index]
         spinner_index = (spinner_index + 1) % len(spinner_chars)
         print(
-            f"[{spinner} {time.strftime('%H:%M:%S')}] Detecting...",
+            f"{white}[{spinner} {time.strftime('%H:%M:%S')}] Detecting...{reset}",
             end="\r",
             flush=True,
         )
@@ -86,7 +81,7 @@ def close_popup(
         try:
             windows = gw.getAllWindows()
         except Exception as exc:
-            print(f"\nUnable to enumerate windows: {exc}")
+            print(f"\n{red}Unable to enumerate windows: {exc}{reset}")
             time.sleep(interval)
             continue
 
@@ -95,17 +90,18 @@ def close_popup(
             if not any(pattern.fullmatch(title) for pattern in title_patterns):
                 continue
 
-            print(f"\n[{time.strftime('%H:%M:%S')}] Detected: {title!r}")
+            print(f"\n{white}[{time.strftime('%H:%M:%S')}] Detected: {title!r}{reset}")
 
             try:
                 window.close()
                 closed_count += 1
                 print(
-                    f"[{time.strftime('%H:%M:%S')}] Close requested. "
-                    f"Total handled: {closed_count}"
+                    f"{white}[{time.strftime('%H:%M:%S')}] Close requested. "
+                    f"Total handled: {green}{closed_count}{reset}"
                 )
+                print(f"{white}{'-' * 43}{reset}")
             except Exception as exc:
-                print(f"Could not close window gracefully: {exc}")
+                print(f"{red}Could not close window gracefully: {exc}{reset}")
 
                 if use_enter_fallback:
                     try:
@@ -113,11 +109,11 @@ def close_popup(
                         pyautogui.press("enter")
                         closed_count += 1
                         print(
-                            "Fallback Enter key sent. "
-                            f"Total handled: {closed_count}"
+                            f"{white}Fallback Enter key sent. "
+                            f"Total handled: {green}{closed_count}{reset}"
                         )
                     except Exception as fallback_exc:
-                        print(f"Fallback also failed: {fallback_exc}")
+                        print(f"{red}Fallback also failed: {fallback_exc}{reset}")
 
         time.sleep(interval)
 
@@ -167,8 +163,6 @@ def main() -> None:
 
 if __name__ == "__main__":
     try:
-        os.system("mode con cols=60 lines=40")
-        set_console_window(x=100, y=100, width=1000, height=700)
         main()
     except KeyboardInterrupt:
         print("\nMonitoring stopped by user.")
